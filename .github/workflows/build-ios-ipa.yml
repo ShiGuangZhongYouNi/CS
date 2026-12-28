@@ -1,0 +1,66 @@
+name: Build iOS IPA (澜音 v2.9.7)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  ios:
+    name: iOS unsigned IPA
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web assets
+        run: npm run build:only
+
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
+
+      - name: Install CocoaPods dependencies
+        working-directory: ios/App
+        run: pod install
+
+      - name: Build unsigned iOS app
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" | xcbeautify || exit ${PIPESTATUS[0]}
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP=$(ls ios/App/build/Build/Products/Release-iphoneos/*.app | head -n 1)
+          STAGE=$(mktemp -d)
+          mkdir -p "$STAGE/Payload"
+          cp -R "$APP" "$STAGE/Payload/"
+          OUT="$PWD/CeruMusic-Mobile-v2.9.7-ios-unsigned.ipa"
+          (cd "$STAGE" && zip -qry "$OUT" Payload)
+          ls -lh "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ceru-music-ios-ipa
+          path: CeruMusic-Mobile-v2.9.7-ios-unsigned.ipa
+          if-no-files-found: error
