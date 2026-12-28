@@ -51,7 +51,9 @@ jobs:
       - name: Package unsigned IPA
         run: |
           set -euo pipefail
-          APP=$(ls ios/App/build/Build/Products/Release-iphoneos/*.app | head -n 1)
+          APP="ios/App/build/Build/Products/Release-iphoneos/App.app"
+          echo "APP=$APP"
+          test -d "$APP"
           STAGE=$(mktemp -d)
           mkdir -p "$STAGE/Payload"
           cp -R "$APP" "$STAGE/Payload/"
