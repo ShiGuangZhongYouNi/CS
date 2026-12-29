@@ -1,4 +1,3 @@
-import { Capacitor } from '@capacitor/core'
 import { idb } from '../storage/idb'
 import { secureStore } from '../native/secureStore'
 import { requestRemote, validateRemoteUrl } from './network'
@@ -193,7 +192,7 @@ export class V3PluginHost {
       return null
     }
     if (method === 'services.app.getInfo') {
-      return { name: '澜音', version: __APP_VERSION__, platform: Capacitor.getPlatform() === 'ios' ? 'ios' : 'android', locale: navigator.language || 'zh-CN', theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light', hostApi: '3.0.0' }
+      return { name: '澜音', version: __APP_VERSION__, platform: 'android', locale: navigator.language || 'zh-CN', theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light', hostApi: '3.0.0' }
     }
     if (method === 'services.app.openExternal') {
       const url = validateRemoteUrl(String(data.args?.[0] ?? ''))

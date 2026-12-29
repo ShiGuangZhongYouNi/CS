@@ -1,4 +1,3 @@
-import { Capacitor } from '@capacitor/core'
 import { LX_PLAYLIST_SOURCES, lxPlaylistImporters, parseLxPlaylistInput, listLxPlaylistCategories, listLxPlaylists, getLxPlaylist } from './lx-playlists'
 import { LX_HOME_SOURCES, listLxCharts, getLxChartTracks } from './lx-home'
 import { PluginCore, readPluginArtifact } from '@shiqianjiang/ceru-plugin-core'
@@ -455,7 +454,9 @@ export class PluginHost {
       return {
         name: '澜音',
         version: __APP_VERSION__,
-        platform: Capacitor.getPlatform() === 'ios' ? 'ios' : 'android',
+        // Source plugins are written for the Android port and only recognize
+        // 'android' as a native client; reporting 'ios' makes them refuse playback.
+        platform: 'android',
         locale: navigator.language || 'zh-CN',
         theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
         hostApi: '2.0.0'
