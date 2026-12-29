@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { allProviders, invokeProvider, type ProviderHandle } from '../plugin/manager'
 import { playbackQualityCandidates } from '../quality'
 import { localAudioUrl, openAudioStream } from '../cache/audioCache'
+import { requestRemote } from '../plugin/network'
 import type { Track } from '../track'
 import { isWebDavTrack, resolveWebDavTrackSource } from '../sync/webdavMedia'
 
@@ -84,11 +85,27 @@ export async function playableSource(track: Track, requestedQuality = '', signal
   const source = await resolveTrackSource(track, requestedQuality, signal)
   signal?.throwIfAborted()
   if (!source.headers || !Object.keys(source.headers).length) return source
-  if (Capacitor.isNativePlatform()) return { ...source, ...await openAudioStream(source.url, source.headers, signal) }
-  // The browser runner cannot stream a custom-header request into an <audio> element.
-  const response = await fetch(source.url, { headers: source.headers, signal })
-  if (!response.ok) throw new Error('音频下载失败: HTTP ' + response.status)
-  const blob = await response.blob()
+  if (Capacitor.getPlatform() === 'android') {
+    return { ...source, ...await openAudioStream(source.url, source.headers, signal) }
+  }
+  // iOS and web cannot stream custom-header requests into an <audio> element.
+  // On iOS prefer the native SecureHttp bridge to bypass WKWebView CORS.
+  let blob: Blob
+  try {
+    const response = await requestRemote({
+      url: source.url,
+      headers: source.headers,
+      responseType: 'arraybuffer',
+      signal
+    })
+    if (response.status >= 400) throw new Error('HTTP ' + response.status)
+    blob = new Blob([response.body as Uint8Array])
+  } catch (error) {
+    if (Capacitor.getPlatform() === 'ios') throw error
+    const response = await fetch(source.url, { headers: source.headers, signal })
+    if (!response.ok) throw new Error('音频下载失败: HTTP ' + response.status)
+    blob = await response.blob()
+  }
   signal?.throwIfAborted()
   const url = URL.createObjectURL(blob)
   return { ...source, url, release: () => URL.revokeObjectURL(url) }

@@ -247,7 +247,20 @@ async function webRequest(input: HttpRequestInput, initialUrl: URL): Promise<Htt
 export async function requestRemote(input: HttpRequestInput): Promise<HttpResponse> {
   input.signal?.throwIfAborted()
   const url = validateRemoteUrl(input.url)
-  const response = Capacitor.isNativePlatform() ? await nativeRequest(input, url) : await webRequest(input, url)
+  // Only Android ships the custom SecureHttp native plugin. On iOS the Swift
+  // implementation is installed when available; otherwise fall back to fetch.
+  const useNative = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('SecureHttp')
+  let response: HttpResponse
+  try {
+    response = useNative ? await nativeRequest(input, url) : await webRequest(input, url)
+  } catch (error) {
+    const message = String((error as any)?.message ?? error)
+    if (useNative && /not implemented|unimplemented|does not implement/i.test(message)) {
+      response = await webRequest(input, url)
+    } else {
+      throw error
+    }
+  }
   input.signal?.throwIfAborted()
   return response
 }
