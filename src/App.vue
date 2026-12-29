@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
+import { Browser } from '@capacitor/browser'
 import { SplashScreen } from '@capacitor/splash-screen'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import { IonApp } from '@ionic/vue'
@@ -363,6 +364,7 @@ function handleBackNavigation(): void {
 
 async function handleDeepLink(url: string): Promise<void> {
   if (!isAuthCallbackUrl(url)) return
+  try { await Browser.close() } catch {}
   try {
     logEvent('info', 'AUTH', '收到登录回调')
     const user = await handleAuthCallback(url)

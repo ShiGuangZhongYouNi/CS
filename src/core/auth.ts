@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { Capacitor } from '@capacitor/core'
+import { Browser } from '@capacitor/browser'
 import { errorMessage, httpRequest } from './net'
 import { External } from './native/plugins'
 
@@ -353,6 +354,12 @@ async function startLogin(): Promise<void> {
     throw new Error(authState.error)
   }
   const url = buildAuthorizeUrl(challenge, state, nonce)
+  if (Capacitor.getPlatform() === 'ios') {
+    // iOS uses the official Capacitor Browser plugin (ASWebAuthenticationSession).
+    // The cerumusic://login/callback redirect returns through App.addListener('appUrlOpen').
+    await Browser.open({ url })
+    return
+  }
   if (Capacitor.isNativePlatform()) {
     let authResult: { url?: string; cancelled?: boolean } | null = null
     try {
@@ -394,7 +401,7 @@ async function startLogin(): Promise<void> {
  * returned by the provider would be lost and the account would stay signed out.
  */
 export async function consumeNativeAuthCallback(): Promise<AuthUser | null> {
-  if (!Capacitor.isNativePlatform()) return null
+  if (Capacitor.getPlatform() !== 'android') return null
   const consume = (External as any).consumeAuthCallback
   if (typeof consume !== 'function') return null
   let result: { url?: string } | null = null
