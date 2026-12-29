@@ -12,7 +12,11 @@ const config: CapacitorConfig = {
     backgroundColor: '#eef7f3'
   },
   server: {
-    androidScheme: 'https'
+    androidScheme: 'https',
+    // capacitor://localhost is NOT a secure context in WKWebView, so
+    // crypto.subtle stays undefined and encrypted source plugins (NetEase,
+    // lyrics/signature derivation) fail on iOS. https://localhost is secure.
+    iosScheme: 'https'
   },
   plugins: {
     SplashScreen: {

@@ -37,6 +37,7 @@ export interface HttpResponse {
 
 const FORBIDDEN_HEADERS = /^(host|connection|content-length|transfer-encoding|proxy-.*|upgrade)$/i
 const MAX_BODY_BYTES = 16 * 1024 * 1024
+const MAX_BINARY_BYTES = 64 * 1024 * 1024
 const MAX_REDIRECTS = 5
 
 function parseIPv4(host: string): number[] | null {
@@ -135,7 +136,7 @@ function parseBody(text: string): any {
 }
 
 async function nativeRequest(input: HttpRequestInput, url: URL): Promise<HttpResponse> {
-  const timeoutMs = Math.min(60_000, Math.max(1_000, input.timeoutMs ?? 30_000))
+  const timeoutMs = Math.min(60_000, Math.max(1_000, input.timeoutMs ?? (input.responseType === 'arraybuffer' ? 60_000 : 30_000)))
   if (Capacitor.getPlatform() === 'ios') {
     // CapacitorHttp is a built-in core plugin with a native URLSession implementation
     // on iOS, so source plugins bypass WKWebView CORS without custom native registration.
@@ -156,7 +157,7 @@ async function nativeRequest(input: HttpRequestInput, url: URL): Promise<HttpRes
     let data: any = input.raw ? body : parseBody(body)
     if (input.responseType === 'arraybuffer') {
       const binary = atob(body)
-      if (binary.length > MAX_BODY_BYTES) throw new Error('响应内容过大')
+      if (binary.length > MAX_BINARY_BYTES) throw new Error('响应内容过大')
       data = Uint8Array.from(binary, (character) => character.charCodeAt(0))
     }
     return {
@@ -188,7 +189,8 @@ async function nativeRequest(input: HttpRequestInput, url: URL): Promise<HttpRes
   try { response = await Promise.race([request, deadline]) }
   finally { clearTimeout(timer); if (abort) input.signal?.removeEventListener('abort', abort) }
   const body = String(response.body ?? '')
-  if (body.length > (input.responseType === 'arraybuffer' ? Math.ceil(MAX_BODY_BYTES / 3) * 4 : MAX_BODY_BYTES)) {
+  const limit = input.responseType === 'arraybuffer' ? MAX_BINARY_BYTES : MAX_BODY_BYTES
+  if (body.length > (input.responseType === 'arraybuffer' ? Math.ceil(limit / 3) * 4 : limit)) {
     throw new Error('响应内容过大')
   }
   const headers: Record<string, string> = {}
@@ -198,7 +200,7 @@ async function nativeRequest(input: HttpRequestInput, url: URL): Promise<HttpRes
   let data: any = input.raw ? body : parseBody(body)
   if (input.responseType === 'arraybuffer') {
     const binary = atob(body)
-    if (binary.length > MAX_BODY_BYTES) throw new Error('响应内容过大')
+    if (binary.length > MAX_BINARY_BYTES) throw new Error('响应内容过大')
     data = Uint8Array.from(binary, (character) => character.charCodeAt(0))
   }
   return {
@@ -248,14 +250,15 @@ async function webRequest(input: HttpRequestInput, initialUrl: URL): Promise<Htt
         url = next
         continue
       }
+      const webLimit = input.responseType === 'arraybuffer' ? MAX_BINARY_BYTES : MAX_BODY_BYTES
       const length = Number(response.headers.get('content-length') ?? 0)
-      if (length > MAX_BODY_BYTES) throw new Error('响应内容过大')
+      if (length > webLimit) throw new Error('响应内容过大')
       const bytes = new Uint8Array(await response.arrayBuffer())
-      if (bytes.length > MAX_BODY_BYTES) throw new Error('响应内容过大')
+      if (bytes.length > webLimit) throw new Error('响应内容过大')
       const charset = /charset\s*=\s*[\"']?([^;\s\"']+)/i.exec(response.headers.get('content-type') || '')?.[1] || 'utf-8'
       let data: string | Uint8Array = bytes
       if (input.responseType !== 'arraybuffer') { try { data = new TextDecoder(charset).decode(bytes) } catch { data = new TextDecoder().decode(bytes) } }
-      if (data.length > MAX_BODY_BYTES) throw new Error('响应内容过大')
+      if (data.length > webLimit) throw new Error('响应内容过大')
       const responseHeaders: Record<string, string> = {}
       response.headers.forEach((value, key) => {
         responseHeaders[key.toLowerCase()] = value

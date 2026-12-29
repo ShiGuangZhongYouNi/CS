@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { LX_PLAYLIST_SOURCES, lxPlaylistImporters, parseLxPlaylistInput, listLxPlaylistCategories, listLxPlaylists, getLxPlaylist } from './lx-playlists'
 import { LX_HOME_SOURCES, listLxCharts, getLxChartTracks } from './lx-home'
 import { PluginCore, readPluginArtifact } from '@shiqianjiang/ceru-plugin-core'
@@ -454,7 +455,7 @@ export class PluginHost {
       return {
         name: '澜音',
         version: __APP_VERSION__,
-        platform: 'android',
+        platform: Capacitor.getPlatform() === 'ios' ? 'ios' : 'android',
         locale: navigator.language || 'zh-CN',
         theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
         hostApi: '2.0.0'
@@ -666,9 +667,18 @@ export class PluginHost {
   private async profileIdentity(subject: string): Promise<string> {
     profileSeedPromise ??= (async () => { let seed = await secureStore.get('host.profile.identity', 'seed'); if (!seed) { seed = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2,'0')).join(''); await secureStore.set('host.profile.identity','seed',seed) }; return seed })().catch(error => { profileSeedPromise = undefined; throw error })
     const seed = await profileSeedPromise
-    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(seed), {name:'HMAC',hash:'SHA-256'}, false, ['sign'])
-    const digest = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(this.pluginId + ':' + subject))
-    return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('')
+    const subjectText = this.pluginId + ':' + subject
+    if (crypto.subtle?.importKey && crypto.subtle?.sign) {
+      const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(seed), {name:'HMAC',hash:'SHA-256'}, false, ['sign'])
+      const digest = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(subjectText))
+      return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('')
+    }
+    // WebCrypto unavailable (non-secure context): use the sandbox crypto module's HMAC.
+    const hmac = (globalThis.crypto as any)?.createHmac?.('sha256', seed)
+    if (hmac) return String(hmac.update(subjectText).digest('hex'))
+    let hash = 2166136261
+    for (const ch of seed + ':' + subjectText) { hash ^= ch.charCodeAt(0); hash = Math.imul(hash, 16777619) }
+    return (hash >>> 0).toString(16).padStart(8, '0')
   }
 
   getProviderMethods(): Record<string, string[]> {
