@@ -1,4 +1,4 @@
-# 澜音 v2.9.7 — iOS (IPA) 构建说明
+# 澜音 v2.9.7 — iOS (IPA) 构建说明修复登录异常
 
 本包是澜音手机版 v2.9.7（`com.ceru.music.mobile` / versionCode 24101）的 iOS 工程化源码，
 已包含 `ios/` 原生工程（Capacitor 6），可直接产出 `.ipa`。
