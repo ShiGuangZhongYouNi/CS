@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
 
 interface SecureHttpPlugin {
   request(options: {
@@ -136,6 +136,36 @@ function parseBody(text: string): any {
 
 async function nativeRequest(input: HttpRequestInput, url: URL): Promise<HttpResponse> {
   const timeoutMs = Math.min(60_000, Math.max(1_000, input.timeoutMs ?? 30_000))
+  if (Capacitor.getPlatform() === 'ios') {
+    // CapacitorHttp is a built-in core plugin with a native URLSession implementation
+    // on iOS, so source plugins bypass WKWebView CORS without custom native registration.
+    const response = await CapacitorHttp.request({
+      url: url.href,
+      method: (input.method ?? 'GET').toUpperCase(),
+      headers: sanitizeHeaders(input.headers),
+      data: input.body,
+      responseType: input.responseType === 'arraybuffer' ? 'arraybuffer' : 'text',
+      connectTimeout: timeoutMs,
+      readTimeout: timeoutMs
+    })
+    const body = String(response.data ?? '')
+    const headers: Record<string, string> = {}
+    for (const [key, value] of Object.entries(response.headers ?? {})) {
+      headers[key.toLowerCase()] = String(value)
+    }
+    let data: any = input.raw ? body : parseBody(body)
+    if (input.responseType === 'arraybuffer') {
+      const binary = atob(body)
+      if (binary.length > MAX_BODY_BYTES) throw new Error('响应内容过大')
+      data = Uint8Array.from(binary, (character) => character.charCodeAt(0))
+    }
+    return {
+      status: Number(response.status) || 0,
+      headers,
+      body: data,
+      url: String(response.url || url.href)
+    }
+  }
   const request = SecureHttp.request({
     url: url.href,
     method: (input.method ?? 'GET').toUpperCase(),
@@ -247,9 +277,10 @@ async function webRequest(input: HttpRequestInput, initialUrl: URL): Promise<Htt
 export async function requestRemote(input: HttpRequestInput): Promise<HttpResponse> {
   input.signal?.throwIfAborted()
   const url = validateRemoteUrl(input.url)
-  // Only Android ships the custom SecureHttp native plugin. On iOS the Swift
-  // implementation is installed when available; otherwise fall back to fetch.
-  const useNative = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('SecureHttp')
+  // Android uses the custom SecureHttp plugin; iOS uses built-in CapacitorHttp.
+  // Both bypass WebView CORS without relying on custom native class registration.
+  const platform = Capacitor.getPlatform()
+  const useNative = platform === 'android' || platform === 'ios'
   let response: HttpResponse
   try {
     response = useNative ? await nativeRequest(input, url) : await webRequest(input, url)

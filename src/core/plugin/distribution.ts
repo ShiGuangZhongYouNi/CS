@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { MIRRORS, mirrorUrl } from '../update-mirror'
 import { requestRemote, type HttpResponse } from './network'
 
 export type CatalogLine = 'github' | 'pages' | 'cdn'
@@ -49,20 +50,32 @@ export async function requestRepository(path: string, options: {
 } = {}): Promise<HttpResponse & { downloadUrl: string }> {
   const preferred = options.line || distributionState.line
   const lines: CatalogLine[] = preferred === 'cdn' ? ['cdn', 'github', 'pages'] : [preferred, preferred === 'github' ? 'pages' : 'github']
+  const accelerators = MIRRORS.filter((item) => ['ghfast', 'ghproxy', 'ghproxy-hk'].includes(item.id))
   const failures: string[] = []
   for (const line of lines) {
-    options.signal?.throwIfAborted()
-    const url = repositoryUrl(path, line)
-    options.onAttempt?.(`正在通过 ${repositoryLines.find(x => x.id === line)!.name} 获取文件…`)
-    try {
-      const result = await requestRemote({ url, raw: true, timeoutMs: 12_000, signal: options.signal })
-      if (result.status < 200 || result.status >= 300) throw new Error('HTTP ' + result.status)
-      if (typeof result.body !== 'string' || !result.body.trim()) throw new Error('返回内容为空')
-      if (/^\s*(?:<!doctype\s+html|<html)/i.test(result.body)) throw new Error('返回的是网页，不是插件或目录')
-      return { ...result, downloadUrl: url }
-    } catch (error: any) {
+    const directUrl = repositoryUrl(path, line)
+    const lineName = repositoryLines.find(x => x.id === line)!.name
+    // GitHub raw / Pages are slow or blocked in mainland China: try mirror
+    // accelerators before the direct URL, keeping the same repository path.
+    const candidates = line === 'cdn'
+      ? [{ label: lineName, url: directUrl }]
+      : [
+          ...accelerators.map(mirror => ({ label: `${mirror.label} 加速`, url: mirrorUrl(mirror.prefix, directUrl) })),
+          { label: `${lineName}（直连）`, url: directUrl }
+        ]
+    for (const candidate of candidates) {
       options.signal?.throwIfAborted()
-      failures.push(`${line}: ${error?.message || '网络连接失败'}`)
+      options.onAttempt?.(`正在通过 ${candidate.label} 获取文件…`)
+      try {
+        const result = await requestRemote({ url: candidate.url, raw: true, timeoutMs: 10_000, signal: options.signal })
+        if (result.status < 200 || result.status >= 300) throw new Error('HTTP ' + result.status)
+        if (typeof result.body !== 'string' || !result.body.trim()) throw new Error('返回内容为空')
+        if (/^\s*(?:<!doctype\s+html|<html)/i.test(result.body)) throw new Error('返回的是网页，不是插件或目录')
+        return { ...result, downloadUrl: candidate.url }
+      } catch (error: any) {
+        options.signal?.throwIfAborted()
+        failures.push(`${candidate.label}: ${error?.message || '网络连接失败'}`)
+      }
     }
   }
   throw new Error('仓库下载失败。可重试，或在「下载线路」中手动选用 CDN。详情：' + failures.join('；'))

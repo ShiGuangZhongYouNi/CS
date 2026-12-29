@@ -14,6 +14,7 @@ export { normalizeKnownPluginCode as preparePluginCode } from './compat'
 import { inspectPreparedPlugin, type ImportFormat } from './formats'
 import { V3PluginHost } from './v3-host'
 import { repositoryPath, requestRepository } from './distribution'
+import { MIRRORS, mirrorUrl } from '../update-mirror'
 import { compareVersions } from '../version'
 
 interface PluginProviderInfo {
@@ -806,13 +807,29 @@ function normalizePluginFileUrl(value: string): string {
 }
 
 export async function fetchPluginCode(url: string, options: { signal?: AbortSignal; onAttempt?: (message: string) => void; format?: ImportFormat; raw?: boolean; version?: string } = {}): Promise<string> {
-  let response: { status: number; body?: unknown }
+  let response: { status: number; body?: unknown } = { status: 0 }
   try {
     const path = repositoryPath(url)
     if (path) response = await requestRepository(path, options)
     else {
-      options.onAttempt?.('正在获取在线插件文件…')
-      response = await requestRemote({ url: normalizePluginFileUrl(url), raw: true, timeoutMs: 20_000, signal: options.signal })
+      const normalized = normalizePluginFileUrl(url)
+      const github = /^https:\/\/(raw\.githubusercontent\.com|github\.com)\//i.test(normalized)
+      const urls = github
+        ? [...MIRRORS.filter((item) => item.id === 'ghfast' || item.id === 'ghproxy')
+            .map((item) => mirrorUrl(item.prefix, normalized)), normalized]
+        : [normalized]
+      let lastError: unknown
+      for (const candidate of urls) {
+        options.onAttempt?.(candidate === normalized ? '正在获取在线插件文件…' : '正在通过镜像加速获取插件文件…')
+        try {
+          response = await requestRemote({ url: candidate, raw: true, timeoutMs: 20_000, signal: options.signal })
+          lastError = undefined
+          break
+        } catch (error) {
+          lastError = error
+        }
+      }
+      if (lastError) throw lastError
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
