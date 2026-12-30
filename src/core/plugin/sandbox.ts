@@ -1,4 +1,20 @@
 import { installRuntimeCompatibility } from './runtimeCompat'
+
+/**
+ * Plugin sandboxes are srcdoc iframes with opaque origins, so they do NOT inherit
+ * navigator overrides from the host document. Source plugins check UA/platform
+ * before returning playable URLs; present the Android WebView identity inside
+ * every sandbox on iOS so they never reply "please use the official app".
+ */
+export const IOS_ANDROID_UA_SHIM =
+  `<script>(function(){var u=navigator.userAgent||'';if(!/(iPhone|iPad|iPod)/i.test(u))return;` +
+  `var a='Mozilla/5.0 (Linux; Android 13; Pixel 7 Build/TQ1A.230205.002) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36';` +
+  `try{Object.defineProperty(Navigator.prototype,'userAgent',{get:function(){return a},configurable:true})}catch(e){}` +
+  `try{Object.defineProperty(navigator,'userAgent',{get:function(){return a},configurable:true})}catch(e){}` +
+  `try{Object.defineProperty(navigator,'platform',{get:function(){return 'Linux armv8l'},configurable:true})}catch(e){}` +
+  `try{Object.defineProperty(navigator,'maxTouchPoints',{get:function(){return 5},configurable:true})}catch(e){}` +
+  `})();</script>`
+
 export interface SandboxArtifact {
   header: { manifest: any }
   modules: Record<string, string>
@@ -98,7 +114,7 @@ const nodeGlobalsBootstrap = `
 function buildFrameDocument(entryCode: string): string {
   const payload = encodeBase64Utf8(JSON.stringify({ entry: entryCode }))
   return `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">${IOS_ANDROID_UA_SHIM}</head>
 <body>
 <script src="/compat.js"></script>
 <script>${nodeGlobalsBootstrap}
@@ -177,6 +193,7 @@ globalThis.__ceruStart(${musicFreeLibraries ? 'function(core){('+installRuntimeC
   return `<!doctype html>
 <html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+${IOS_ANDROID_UA_SHIM}
 </head><body><script>
 (function () {
   var worker;

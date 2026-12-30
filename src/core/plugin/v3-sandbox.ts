@@ -1,4 +1,5 @@
 import type { V3Artifact } from './v3'
+import { IOS_ANDROID_UA_SHIM } from './sandbox'
 
 type RpcHandler = (method: string, data: any) => Promise<any>
 type SandboxEvent = (type: string, data: any) => void
@@ -67,7 +68,7 @@ function loadCatalog(): Promise<any> {
 function buildDocument(runtime: string, entries: string[]): string {
   const entryList = entries.map((code) => `(${code})`).join(',')
   const bootstrap = `(0,eval)(new TextDecoder().decode(Uint8Array.from(atob('${encodeBase64(runtime)}'),function(c){return c.charCodeAt(0)})));window.__ceruStart([${entryList}]);`
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; img-src data: blob: https:; worker-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"></head><body><script>${bootstrap.replace(/<\/script/gi, '<\\/script')}</script></body></html>`
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; img-src data: blob: https:; worker-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">${IOS_ANDROID_UA_SHIM}</head><body><script>${bootstrap.replace(/<\/script/gi, '<\\/script')}</script></body></html>`
 }
 
 /**
