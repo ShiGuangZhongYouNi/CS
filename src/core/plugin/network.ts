@@ -140,10 +140,16 @@ async function nativeRequest(input: HttpRequestInput, url: URL): Promise<HttpRes
   if (Capacitor.getPlatform() === 'ios') {
     // CapacitorHttp is a built-in core plugin with a native URLSession implementation
     // on iOS, so source plugins bypass WKWebView CORS without custom native registration.
+    const requestHeaders = sanitizeHeaders(input.headers)
+    // URLSession's default iPhone UA causes music APIs to reply "use the official app"
+    // with no playable URL, while the Android port's HttpURLConnection sends Dalvik.
+    if (!Object.keys(requestHeaders).some((key) => key.toLowerCase() === 'user-agent')) {
+      requestHeaders['User-Agent'] = 'Dalvik/2.1.0 (Linux; U; Android 13; Pixel 7 Build/TQ1A.230205.002)'
+    }
     const response = await CapacitorHttp.request({
       url: url.href,
       method: (input.method ?? 'GET').toUpperCase(),
-      headers: sanitizeHeaders(input.headers),
+      headers: requestHeaders,
       data: input.body,
       responseType: input.responseType === 'arraybuffer' ? 'arraybuffer' : 'text',
       connectTimeout: timeoutMs,
